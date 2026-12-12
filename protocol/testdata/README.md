@@ -15,12 +15,13 @@ regression test and the response-verification fuzzer. Test private keys have no
 operational use.
 
 `rfc10049-appendix-b.json` contains the malfeasance example from RFC 10049
-Appendix B. Its signatures use the older `RoughTime` contexts. Strict
-verification rejects them. Flex verification authenticates both replies and
+Appendix B. Its signatures use the draft `RoughTime` contexts. Strict
+verification rejects them. Flex verification authenticates all three replies and
 detects their causal contradiction. RFC signature contexts and Merkle paths are
 checked separately with standard-library cryptographic functions in
 `rfc_test.go`.
 
 `fuzz/FuzzParseMalfeasanceReport/modern-draft10` is an authenticated draft-10
-report in modern JSON form. It checks conversion to the historical format, which
-omits request/key metadata and the first link's unused blind.
+report with self-contained response objects. It checks conversion to the draft's
+parallel arrays, which omit the requests, public keys, and first link's unused
+blind.

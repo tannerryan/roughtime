@@ -51,8 +51,15 @@ func TestMalfeasanceReportRoundTrip(t *testing.T) {
 
 // TestParseMalfeasanceReportRejectsMalformed covers invalid reports.
 func TestParseMalfeasanceReportRejectsMalformed(t *testing.T) {
-	if _, err := ParseMalfeasanceReportWithMode([]byte(`not json`), Flex); err == nil {
-		t.Fatal("expected error for malformed JSON")
+	for _, input := range []string{
+		`not json`,
+		`{"nonces":[],"responses":[""]}`,
+		`[{"response_packet":"\n"}]`,
+		`{"responses":[{"publicKey":"YQ==","request":"Yg==","response":"\r\n"}]}`,
+	} {
+		if _, err := ParseMalfeasanceReportWithMode([]byte(input), Flex); err == nil {
+			t.Errorf("accepted malformed report %s", input)
+		}
 	}
 }
 

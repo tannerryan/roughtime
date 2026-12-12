@@ -34,7 +34,7 @@ func BenchmarkCreateReplies(b *testing.B) {
 		b.Run(fmt.Sprintf("batch-%d", size), func(b *testing.B) {
 			requests := make([]Request, size)
 			for i := range requests {
-				_, raw, err := CreateRequestWithOptions([]Version{VersionDraft12}, rand.Reader, nil, RequestOptions{Mode: Flex})
+				_, raw, err := CreateRequestWithOptions([]Version{VersionDraft12}, rand.Reader, ComputeSRV(cert.edRootPK), RequestOptions{Mode: Flex})
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -59,7 +59,7 @@ func BenchmarkCreateReplies(b *testing.B) {
 func BenchmarkVerifyReply(b *testing.B) {
 	cert, _ := testCert(b)
 	now := time.Now().UTC().Truncate(time.Second)
-	nonce, raw, err := CreateRequestWithOptions([]Version{VersionDraft12}, rand.Reader, nil, RequestOptions{Mode: Flex})
+	nonce, raw, err := CreateRequestWithOptions([]Version{VersionDraft12}, rand.Reader, ComputeSRV(cert.edRootPK), RequestOptions{Mode: Flex})
 	if err != nil {
 		b.Fatal(err)
 	}

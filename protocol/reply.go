@@ -16,7 +16,8 @@ import (
 // responseCtx is the draft and Google SREP signature context.
 var responseCtx = []byte("RoughTime v1 response signature\x00")
 
-// ReplyOptions selects compatibility mode, advertised versions, and draft Merkle ordering.
+// ReplyOptions selects compatibility mode, advertised versions, and draft
+// Merkle ordering.
 type ReplyOptions struct {
 	// Mode selects strict or flex protocol support.
 	Mode Mode
@@ -33,9 +34,9 @@ type ReplyOptions struct {
 
 // CreateReplies builds signed responses for a batch of requests. A zero
 // midpoint uses the current time. Radius includes midpoint rounding and is
-// rounded up to whole seconds. The input radius must be positive.
-// This function accepts only RFC version 1. Use
-// [CreateRepliesWithOptions] for flex draft replies.
+// rounded up to whole seconds. The input radius must be positive. This function
+// accepts only RFC version 1. Use [CreateRepliesWithOptions] for flex draft
+// replies.
 func CreateReplies(ver Version, requests []Request, midpoint time.Time, radius time.Duration, cert *Certificate) ([][]byte, error) {
 	return CreateRepliesWithOptions(ver, requests, midpoint, radius, cert, ReplyOptions{})
 }
@@ -240,7 +241,7 @@ func buildSREP(ver Version, g wireGroup, requests []Request, midpoint time.Time,
 
 // validateRequestForReply checks the fields needed to build a valid reply.
 func validateRequestForReply(ver Version, req Request, cert *Certificate) error {
-	if wireGroupOf(ver, req.HasType) >= groupD10 && len(req.SRV) != 0 && !bytes.Equal(req.SRV, ComputeSRV(cert.rootPublicKey())) {
+	if wireGroupOf(ver, req.HasType) >= groupD10 && len(req.SRV) != 0 && !bytes.Equal(req.SRV, cert.srv) {
 		return errors.New("request SRV does not identify this certificate root")
 	}
 	if len(req.RawPacket) == 0 {

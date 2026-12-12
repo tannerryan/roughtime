@@ -59,7 +59,7 @@ func listen(ctx context.Context, state *atomic.Pointer[certState], listenPort in
 
 	conns := make([]net.PacketConn, 0, numWorkers)
 	for i := range numWorkers {
-		c, err := listenReusePort("udp", addr)
+		c, err := listenReusePort(ctx, "udp", addr)
 		if err != nil {
 			for _, prev := range conns {
 				_ = prev.Close()
@@ -277,7 +277,7 @@ func respond(ctx context.Context, log *zap.Logger, conn net.PacketConn, p *ipv6.
 }
 
 // listenReusePort binds with SO_REUSEPORT and disables IPV6_V6ONLY for udp6.
-func listenReusePort(network, address string) (net.PacketConn, error) {
+func listenReusePort(ctx context.Context, network, address string) (net.PacketConn, error) {
 	lc := net.ListenConfig{
 		Control: func(ctrlNetwork, _ string, c syscall.RawConn) error {
 			var opErr error
@@ -295,7 +295,7 @@ func listenReusePort(network, address string) (net.PacketConn, error) {
 			return opErr
 		},
 	}
-	return lc.ListenPacket(context.Background(), network, address)
+	return lc.ListenPacket(ctx, network, address)
 }
 
 // makeMessages pre-allocates a batch of ipv6.Messages with per-slot read

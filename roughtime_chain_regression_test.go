@@ -67,6 +67,7 @@ func TestQueryChainSkipsFailedMiddleServer(t *testing.T) {
 func TestClientNumericVersionCaps(t *testing.T) {
 	server := newFakeServer(t)
 	defer server.Close()
+	server.setVersions(protocol.VersionDraft12, protocol.VersionDraft11, protocol.VersionDraft10)
 	client := &roughtime.Client{Mode: protocol.Flex}
 	for _, want := range []protocol.Version{
 		protocol.VersionDraft10,
@@ -74,7 +75,6 @@ func TestClientNumericVersionCaps(t *testing.T) {
 		protocol.VersionDraft12,
 	} {
 		t.Run(want.ShortString(), func(t *testing.T) {
-			server.setVersions(want)
 			s := server.server()
 			s.Version = strconv.FormatUint(uint64(want), 10)
 			response, err := client.Query(context.Background(), s)

@@ -139,8 +139,8 @@ func TestListenBatchesConcurrentRequests(t *testing.T) {
 // startListen launches listen on a free port, retrying on bind races.
 func startListen(t *testing.T, st *atomic.Pointer[certState]) (int, chan error, context.CancelFunc) {
 	t.Helper()
-	savedFlexPort := *flexPort
-	t.Cleanup(func() { *flexPort = savedFlexPort })
+	savedPort, savedFlexPort := *port, *flexPort
+	t.Cleanup(func() { *port, *flexPort = savedPort, savedFlexPort })
 	const maxAttempts = 5
 	var lastErr error
 	for range maxAttempts {
@@ -333,8 +333,8 @@ func TestListenUndersizeRequestDropped(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 
-	// well-formed but tiny: NONC with 32 zero bytes
-	nonce := make([]byte, 32)
+	// A valid unpadded Google request isolates the UDP size check.
+	nonce := make([]byte, 64)
 	var tagCount [4]byte
 	binary.LittleEndian.PutUint32(tagCount[:], 1)
 	msg := append(tagCount[:], 'N', 'O', 'N', 'C')
@@ -348,8 +348,8 @@ func TestListenUndersizeRequestDropped(t *testing.T) {
 	if _, err := conn.Read(buf); err == nil {
 		t.Fatal("expected undersize request to be dropped, got reply")
 	}
-	if got := requestsDropped.total(); got == 0 {
-		t.Fatal("requestsDropped total=0, want >=1")
+	if got := droppedFor(transportUDP, dropUndersize); got != 1 {
+		t.Fatalf("undersize drops = %d, want 1", got)
 	}
 }
 

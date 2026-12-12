@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha512"
 	"encoding/binary"
 	"strings"
 	"testing"
@@ -241,11 +242,9 @@ func TestCreateRequestWithNonceWithSRV(t *testing.T) {
 func TestPQComputeSRV(t *testing.T) {
 	_, rootPK := testPQCert(t)
 	got := ComputeSRV(rootPK)
-	if len(got) != 32 {
-		t.Fatalf("ComputeSRV length = %d, want 32", len(got))
-	}
-	if bytes.Equal(got, make([]byte, 32)) {
-		t.Fatal("ComputeSRV returned zero bytes")
+	want := sha512.Sum512(append([]byte{0xff}, rootPK...))
+	if !bytes.Equal(got, want[:32]) {
+		t.Fatalf("ComputeSRV = %x, want %x", got, want[:32])
 	}
 }
 

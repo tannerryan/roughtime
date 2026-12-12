@@ -34,19 +34,16 @@ func listen(ctx context.Context, state *atomic.Pointer[certState], listenPort in
 			_ = conn.Close()
 		}
 	}
+	var lc net.ListenConfig
 	for _, network := range networks {
-		udpAddr, err := net.ResolveUDPAddr(network, addr)
-		if err != nil {
-			closeAll()
-			return fmt.Errorf("resolving %s listen address: %w", network, err)
-		}
-		conn, err := net.ListenUDP(network, udpAddr)
+		conn, err := lc.ListenPacket(ctx, network, addr)
 		if err != nil {
 			closeAll()
 			return fmt.Errorf("starting %s server: %w", network, err)
 		}
-		applyReadBuffer(log, conn)
-		conns = append(conns, conn)
+		udp := conn.(*net.UDPConn)
+		applyReadBuffer(log, udp)
+		conns = append(conns, udp)
 	}
 	log.Info("listening",
 		zap.String("addr", addr),

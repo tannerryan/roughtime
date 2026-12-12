@@ -125,8 +125,24 @@ func TestMerkleDraft14AcceptsBothConventions(t *testing.T) {
 	if err := verifyMerkle(hfResp, leaf0, hashFirst.rootHash, groupD14); err != nil {
 		t.Fatalf("hash-first self-verify: %v", err)
 	}
-	if err := verifyMerkle(hfResp, leaf0, hashFirst.rootHash, groupD08); !errors.Is(err, ErrMerkleMismatch) {
+	if err := verifyMerkle(nfResp, leaf0, nodeFirst.rootHash, groupRFC); !errors.Is(err, ErrMerkleMismatch) {
+		t.Fatalf("RFC accepted reversed proof: %v", err)
+	}
+	if err := verifyMerkle(hfResp, leaf0, hashFirst.rootHash, groupD12); !errors.Is(err, ErrMerkleMismatch) {
 		t.Fatalf("hash-first proof under node-first verifier: err=%v want ErrMerkleMismatch", err)
+	}
+}
+
+func TestMerkleCloudflareHashFirst(t *testing.T) {
+	nonce := bytes.Repeat([]byte{0x11}, 32)
+	left := sha512.Sum512(append([]byte{0}, nonce...))
+	right := sha512.Sum512(append([]byte{0}, bytes.Repeat([]byte{0x22}, 32)...))
+	root := sha512.Sum512(append(append([]byte{1}, left[:32]...), right[:32]...))
+	resp := map[uint32][]byte{TagINDX: make([]byte, 4), TagPATH: right[:32]}
+	for _, g := range []wireGroup{groupD08, groupD11} {
+		if err := verifyMerkle(resp, nonce, root[:32], g); err != nil {
+			t.Errorf("group %d: %v", g, err)
+		}
 	}
 }
 
@@ -151,7 +167,9 @@ func TestVerifyMerkleRejectsTrailingINDXBits(t *testing.T) {
 		TagINDX: indx[:],
 		TagPATH: make([]byte, 32),
 	}
-	if err := verifyMerkle(resp, make([]byte, 32), make([]byte, 32), groupD12); err == nil {
+	leaf := make([]byte, 32)
+	root := nodeHash(groupD12, resp[TagPATH], leafHash(groupD12, leaf))
+	if err := verifyMerkle(resp, leaf, root, groupD12); err == nil {
 		t.Fatal("expected error for trailing INDX bits")
 	}
 }

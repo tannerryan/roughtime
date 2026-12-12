@@ -28,7 +28,8 @@ type Certificate struct {
 
 	pqOnlineSK *mldsa.PrivateKey
 	pqOnlinePK *mldsa.PublicKey
-	pqRootPK   []byte
+
+	srv []byte
 
 	cache map[certCacheKey][]byte
 	// versions is the configured server support set. It is immutable,
@@ -93,6 +94,7 @@ func NewCertificateWithVersions(mint, maxt time.Time, onlineSK, rootSK ed25519.P
 		versions:   normalized,
 		versBytes:  encodeCertificateVERS(normalized),
 	}
+	c.srv = ComputeSRV(c.edRootPK)
 	// Build every configured encoding from immutable certificate-owned data.
 	// This keeps exported preference slices out of certificate internals and
 	// makes an unsupported group a normal error instead of a cache panic.
@@ -137,7 +139,7 @@ func NewCertificateMLDSA44(mint, maxt time.Time, onlineSK, rootSK *mldsa.Private
 		return nil, fmt.Errorf("protocol: clone ML-DSA-44 online public key: %w", err)
 	}
 	c.pqOnlinePK = ownedOnlinePK
-	c.pqRootPK = rootSK.PublicKey().Bytes()
+	c.srv = ComputeSRV(rootSK.PublicKey().Bytes())
 	g := wireGroupOf(VersionMLDSA44, true)
 	if err := validateTimestampEncoding(mint, g); err != nil {
 		return nil, fmt.Errorf("protocol: encode MINT: %w", err)
@@ -146,7 +148,7 @@ func NewCertificateMLDSA44(mint, maxt time.Time, onlineSK, rootSK *mldsa.Private
 		return nil, fmt.Errorf("protocol: encode MAXT: %w", err)
 	}
 	// The root private key is used only for this delegation signature. The
-	// public key retained above supports SRV identity checks.
+	// cached hash identifies the root for SRV checks.
 	b, err := c.buildCERT(g, nil, rootSK)
 	if err != nil {
 		return nil, err
@@ -197,14 +199,6 @@ func (c *Certificate) supportsVersion(v Version) bool {
 // signedVERS returns the configured non-Google support set encoded for SREP.
 func (c *Certificate) signedVERS() []byte {
 	return c.versBytes
-}
-
-// rootPublicKey returns the immutable long-term public key for SRV matching.
-func (c *Certificate) rootPublicKey() []byte {
-	if c.scheme == schemeMLDSA44 {
-		return c.pqRootPK
-	}
-	return c.edRootPK
 }
 
 // encodeCertificateVERS encodes configured non-Google versions in wire order.

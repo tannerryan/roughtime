@@ -118,10 +118,8 @@ func ParseRequestWithMode(raw []byte, mode Mode) (*Request, error) {
 		if req.SRV != nil && len(req.SRV) != 32 {
 			return nil, errors.New("protocol: SRV must be 32 bytes")
 		}
-		for _, b := range msg[TagZZZZ] {
-			if b != 0 {
-				return nil, errors.New("protocol: ZZZZ padding contains non-zero byte")
-			}
+		if pad := msg[TagZZZZ]; bytes.Count(pad, []byte{0}) != len(pad) {
+			return nil, errors.New("protocol: ZZZZ padding contains non-zero byte")
 		}
 		return req, nil
 	}
@@ -198,12 +196,8 @@ func ParseRequestWithMode(raw []byte, mode Mode) (*Request, error) {
 	// Drafts 10+ require ZZZZ to contain only zero bytes. Drafts 08-09 merely
 	// recommend zero padding, so tolerate other contents for those versions.
 	if hasKnownVersion && maxGroup >= groupD10 {
-		if pad, ok := msg[TagZZZZ]; ok {
-			for _, b := range pad {
-				if b != 0 {
-					return nil, errors.New("protocol: ZZZZ padding contains non-zero byte")
-				}
-			}
+		if pad := msg[TagZZZZ]; bytes.Count(pad, []byte{0}) != len(pad) {
+			return nil, errors.New("protocol: ZZZZ padding contains non-zero byte")
 		}
 	}
 

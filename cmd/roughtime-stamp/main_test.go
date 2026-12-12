@@ -102,6 +102,16 @@ func TestVerifyReceipt(t *testing.T) {
 	oldFlex, oldIn, oldDoc, oldServers := *flex, *inPath, *docPath, *serversFile
 	t.Cleanup(func() { *flex, *inPath, *docPath, *serversFile = oldFlex, oldIn, oldDoc, oldServers })
 	*flex, *inPath = false, write("receipt", receipt)
+	t.Run("one pass is incomplete", func(t *testing.T) {
+		partial := protocol.Chain{Links: chain.Links[:stampWitnesses]}
+		data, err := partial.MalfeasanceReport()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := checkStampProof(data, servers[:], *inPath); err == nil || !strings.Contains(err.Error(), "required witness queries") {
+			t.Fatalf("expected an incomplete measurement, got %v", err)
+		}
+	})
 	for _, tc := range []struct{ name, document, trust, wantErr string }{
 		{"valid", documentPath, trusted, ""},
 		{"wrong document", otherPath, trusted, "does not cover document"},
@@ -255,6 +265,33 @@ func TestWriteProofAtomic(t *testing.T) {
 		if err != nil || len(leftovers) != 0 {
 			t.Fatalf("temporary files for %q = %v, %v", pattern, leftovers, err)
 		}
+	}
+}
+
+func TestPartialChainPreservesContradiction(t *testing.T) {
+	useFlexMode(t)
+	data, err := os.ReadFile("../../protocol/testdata/rfc10049-appendix-b.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := protocol.ParseMalfeasanceReportWithMode(data, protocol.Flex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var servers []roughtime.Server
+	for _, link := range chain.Links {
+		servers = append(servers, roughtime.Server{PublicKey: link.PublicKey})
+	}
+	path := filepath.Join(t.TempDir(), "receipt")
+	if _, err := checkStampProof(data, servers, path); !errors.Is(err, roughtime.ErrCausalOrder) {
+		t.Fatalf("partial proof: %v", err)
+	}
+	files, err := filepath.Glob(path + ".malfeasance.*")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("evidence files = %v, %v", files, err)
+	}
+	if got, err := os.ReadFile(files[0]); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("evidence does not match the signed chain: %v", err)
 	}
 }
 

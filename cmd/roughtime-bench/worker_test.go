@@ -431,9 +431,8 @@ func TestWorkerTCPFrameBoundAndReconnectHook(t *testing.T) {
 			serverErr <- err
 			return
 		}
-		_, err = first.Write(packetHeader(protocol.MaxTCPReplyBody + 1))
-		_ = first.Close()
-		if err != nil {
+		// Keep the socket open so EOF cannot trigger the reconnect.
+		if _, err := first.Write(packetHeader(protocol.MaxTCPReplyBody + 1)); err != nil {
 			serverErr <- err
 			return
 		}
@@ -490,6 +489,8 @@ func TestRunWorkersFailsFastWithCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lis.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	serverErr := make(chan error, 1)
 	go func() {
 		conns := make([]net.Conn, 0, 2)
@@ -517,13 +518,14 @@ func TestRunWorkersFailsFastWithCause(t *testing.T) {
 			serverErr <- err
 			return
 		}
+		// Only cancellation by runWorkers should wake the other worker.
+		<-ctx.Done()
 		serverErr <- nil
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
 	cfg := benchConfigFor("tcp", lis.Addr().String(), pk)
 	start := time.Now()
 	results, _, err := runWorkers(ctx, cfg, 2, time.Time{})
+	cancel()
 	if err == nil || !strings.Contains(err.Error(), "redial TCP") {
 		t.Fatalf("runWorkers error = %v, want concrete reconnect cause", err)
 	}

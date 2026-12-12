@@ -134,8 +134,9 @@ func TestRoundTripUDPTimeout(t *testing.T) {
 
 	start := time.Now()
 	_, _, _, err = RoundTripUDP(context.Background(), addr, []byte("hi"), 50*time.Millisecond)
-	if err == nil {
-		t.Fatal("expected timeout error")
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("RoundTripUDP error = %v, want timeout", err)
 	}
 	if elapsed := time.Since(start); elapsed < 25*time.Millisecond || elapsed > time.Second {
 		t.Fatalf("RoundTripUDP timeout took %s", elapsed)
@@ -336,8 +337,9 @@ func TestRoundTripTCPHonorsTotalTimeout(t *testing.T) {
 	start := time.Now()
 	_, _, _, err = RoundTripTCP(context.Background(), ln.Addr().String(), []byte("x"), budget)
 	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("expected timeout error from non-responsive peer")
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("RoundTripTCP error = %v, want timeout", err)
 	}
 	// allow 1.5× for scheduling slack
 	if elapsed > 3*budget/2 {

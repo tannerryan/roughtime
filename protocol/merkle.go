@@ -93,25 +93,18 @@ func newMerkleTreeWithOrder(g wireGroup, leafInputs [][]byte, nodeFirst bool) *m
 		panic(fmt.Sprintf("protocol: Merkle tree with %d leaves exceeds 2^32 (PATH > 32 hash values)", n))
 	}
 
-	hashes := make([][]byte, n)
-	for i, d := range leafInputs {
-		hashes[i] = leafHash(g, d)
-	}
-
-	if n == 1 {
-		return &merkleTree{rootHash: hashes[0], paths: make([][][]byte, 1)}
-	}
-
-	// pad to next power of two by repeating the last hash
+	// Pad to the next power of two by repeating the last hash.
 	size, depth := 1, 0
 	for size < n {
 		size *= 2
 		depth++
 	}
 	level := make([][]byte, size)
-	copy(level, hashes)
+	for i, d := range leafInputs {
+		level[i] = leafHash(g, d)
+	}
 	for i := n; i < size; i++ {
-		level[i] = hashes[n-1]
+		level[i] = level[n-1]
 	}
 
 	paths := make([][][]byte, n)
@@ -126,7 +119,9 @@ func newMerkleTreeWithOrder(g wireGroup, leafInputs [][]byte, nodeFirst bool) *m
 			sibling := (i >> step) ^ 1
 			paths[i][step] = level[sibling]
 		}
-		next := make([][]byte, len(level)/2)
+		// Each parent overwrites children whose hashes are already in the
+		// paths.
+		next := level[:len(level)/2]
 		for j := 0; j < len(level); j += 2 {
 			if nodeFirst {
 				next[j/2] = nodeHash(g, level[j+1], level[j])
@@ -162,9 +157,14 @@ func verifyMerkle(resp map[uint32][]byte, leafInput, rootHash []byte, g wireGrou
 	}
 
 	err := verifyMerkleOrder(index, pathBytes, leafInput, rootHash, g, merkleNodeFirst(g))
-	if errors.Is(err, ErrMerkleMismatch) && (g == groupD07 || g == groupD14) {
-		// Draft 07 disagrees with its own pseudocode. Typed drafts 14-19 also
-		// use opposite orders under one wire identifier.
+	if err != ErrMerkleMismatch || len(pathBytes) == 0 {
+		return err
+	}
+	// Draft 07 conflicts with its pseudocode. Cloudflare uses hash-first for
+	// drafts 08 and 11. Typed drafts 14-19 share a version ID across both
+	// orders.
+	switch g {
+	case groupD07, groupD08, groupD11, groupD14:
 		return verifyMerkleOrder(index, pathBytes, leafInput, rootHash, g, !merkleNodeFirst(g))
 	}
 	return err

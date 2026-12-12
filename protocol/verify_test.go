@@ -144,6 +144,22 @@ func TestVerifyReplyRejectsUnofferedVersion(t *testing.T) {
 	}
 }
 
+func TestGoogleReplyRequiresUnframedExchange(t *testing.T) {
+	versions := []Version{VersionGoogle}
+	reply, rootPK, nonce, _ := validReply(t, VersionGoogle, versions)
+	draft := buildIETFRequest(nonce, []Version{VersionDraft01}, false)
+	if _, _, err := VerifyReplyWithOptions(versions, reply, rootPK, nonce, draft, VerifyOptions{Mode: Flex}); err == nil {
+		t.Error("accepted a Google reply for a framed request")
+	}
+
+	framed := wrapPacket(corruptReplyTag(t, reply, false, func(tags map[uint32][]byte) {
+		tags[TagVER] = testVersionBytes(versions)
+	}))
+	if _, _, err := VerifyReplyWithOptions([]Version{VersionDraft01, VersionGoogle}, framed, rootPK, nonce, nil, VerifyOptions{Mode: Flex}); err == nil {
+		t.Fatal("accepted a framed Google reply")
+	}
+}
+
 // TestVerifyReplyRejectsResponseTYPENot1 covers invalid response types.
 func TestVerifyReplyRejectsResponseTYPENot1(t *testing.T) {
 	clientVers := []Version{VersionDraft12}

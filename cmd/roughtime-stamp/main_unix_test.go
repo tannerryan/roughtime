@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -24,5 +25,27 @@ func TestStampRejectsFIFO(t *testing.T) {
 	}
 	if _, err := readBoundedFile(path); err == nil {
 		t.Fatal("readBoundedFile accepted a FIFO")
+	}
+}
+
+func TestProofUsesResolvedParent(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "real", "child")
+	if err := os.MkdirAll(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	path := link + "/../receipt"
+	if err := writeProofAtomic(t.Context(), path, []byte("receipt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := hashDocument(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectSamePath("-out", path, "-doc", filepath.Join(dir, "real", "receipt")); err == nil {
+		t.Fatal("missed alias of the document")
 	}
 }

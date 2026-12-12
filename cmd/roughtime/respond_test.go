@@ -96,7 +96,19 @@ func TestSignAndBuildRepliesRejectsInvalidCertificate(t *testing.T) {
 		{name: "expired", state: expired},
 	}
 
-	items := []validatedRequest{{}}
+	_, raw, err := protocol.CreateRequestWithOptions([]protocol.Version{protocol.VersionDraft12}, rand.Reader, nil, protocol.RequestOptions{Mode: protocol.Flex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := protocol.ParseRequestWithMode(raw, protocol.Flex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []validatedRequest{{req: *req, requestSize: len(raw)}}
+	_, valid := newCertState(t)
+	if replies := signAndBuildRepliesCurrent(zap.NewNop(), valid, protocol.VersionDraft12, items); len(replies) != 1 {
+		t.Fatal("valid certificate did not produce a reply")
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if replies := signAndBuildRepliesCurrent(zap.NewNop(), tc.state, protocol.VersionDraft12, items); replies != nil {

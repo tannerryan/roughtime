@@ -169,6 +169,8 @@ func captureStdout(t *testing.T, fn func()) string {
 func TestCausalEvidenceSaved(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
 	rootPK, rootSK, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

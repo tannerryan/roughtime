@@ -454,7 +454,7 @@ func (c *Client) queryChain(ctx context.Context, servers []Server, firstNonce []
 		results[i].Address = addr
 		link.Response = reply
 		chain.Append(link)
-		results[i].Response = buildResponse(s, addr, link.Request, reply, midpoint, radius, rtt, localNow)
+		results[i].Response = buildResponse(s, addr, slices.Clone(link.Request), slices.Clone(reply), midpoint, radius, rtt, localNow)
 	}
 	return &ChainResult{Results: results, chain: chain}, nil
 }
@@ -716,7 +716,7 @@ func NormalizeServerWithMode(s Server, mode protocol.Mode) (Server, error) {
 		return Server{}, err
 	}
 	out := s
-	out.Addresses = slices.Clone(plan.addresses)
+	out.Addresses = plan.addresses
 	return out, nil
 }
 

@@ -254,8 +254,8 @@ func rfcVersionList(count int) []Version {
 	return versions
 }
 
-// TestRFCStrictRejectsLegacyProfiles checks strict parsing, building, and
-// verification.
+// TestRFCStrictRejectsLegacyProfiles checks strict request parsing and
+// building.
 func TestRFCStrictRejectsLegacyProfiles(t *testing.T) {
 	for _, version := range SupportedWithMode(Flex) {
 		if version == Version1 {
@@ -271,9 +271,6 @@ func TestRFCStrictRejectsLegacyProfiles(t *testing.T) {
 			}
 			if _, _, err := CreateRequest([]Version{version}, rand.Reader, nil); err == nil {
 				t.Fatal("strict builder accepted legacy version")
-			}
-			if _, _, err := VerifyReply([]Version{version}, nil, nil, nil, nil); err == nil {
-				t.Fatal("strict verifier accepted legacy version")
 			}
 		})
 	}

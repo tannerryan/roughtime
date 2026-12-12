@@ -9,70 +9,69 @@ with client and [protocol](protocol) packages, a server, and command-line tools.
 
 Clients and protocol APIs default to RFC version 1. Flex mode also supports
 Google-Roughtime, IETF drafts 01-19, and the experimental ML-DSA-44 extension.
-Clients use `-flex`, the server uses `-flex-port`, and the Go API uses
-`protocol.Flex`. The high-level client advertises drafts 05-19 in flex mode.
-Earlier drafts are available through the protocol package and debug command.
+Use `-flex` in client commands or `protocol.Flex` in Go. The high-level client
+offers drafts 05-19. Use the protocol package or debug command for drafts 01-04.
 
 ## Build
 
-Requires Go 1.27.4 or newer.
+Building all five commands requires Unix, Go 1.27.5 or newer, and Make.
 
 ```sh
 make build
 ```
 
-Builds the five commands described below. Use `-h` for their flags.
+The binaries are in the repository root. Run each with `-h` to list its flags.
 
 ## Server
 
-Generate an Ed25519 root key, print its public key, and start the server:
+Generate an Ed25519 root key and start a local server. Skip key generation if
+you already have a seed file.
 
 ```sh
-roughtime -keygen /path/to/root.key
-roughtime -pubkey /path/to/root.key
-roughtime -root-key-file /path/to/root.key
+mkdir -p -m 700 keys
+./roughtime -keygen keys/root.key
+./roughtime -root-key-file keys/root.key -listen-address 127.0.0.1
 ```
 
-The server has two modes:
-
-- **Normal:** RFC 10049 v1 over UDP and TCP on `-port` (default 5319).
-- **Flex:** Normal plus supported IETF drafts and Google-Roughtime. Add
-  `-flex-port 2002` to enable a separate UDP/TCP listener.
-
-Both port numbers can be overridden. The normal listener keeps its normal
-profiles when the flex listener is enabled. Omitting `-flex-port` disables the
-additional listener. `-listen-address` applies to all listeners. The server
-requires Unix.
+The server listens for RFC 10049 over UDP and TCP on port 5319 by default. Set
+`-port` to choose another port. Add `-flex-port 2002` for a separate listener
+that also accepts IETF drafts and Google-Roughtime. Without `-listen-address`,
+both listeners bind to all interfaces.
 
 Seed files must be regular files of at most 4 KiB, without group or other
 permissions. Store them in a private directory and restrict access through any
 filesystem ACLs. Key generation requires hard-link support in that directory.
-Symlinks and key-file overwrites are rejected. Delegations refresh
-automatically. With `-offline-delegation`, keys are read once and the server
-stops when the delegation leaves its validity window.
+The server rejects symlinks as seed files and never overwrites keys. Delegations
+refresh automatically. With `-offline-delegation`, keys are read once and the
+server stops when the delegation leaves its validity window.
 
 The server advertises 3 seconds of total uncertainty, including clock error,
 leap-second ambiguity, and timestamp rounding. Keep the host clock synchronized
 so the combined error fits that bound. The server does not measure or correct
-clock error. It greases 1% of replies by default. Use `-grease-rate 0` for
-deterministic replies. UDP and TCP replies never exceed the request size. Short
-TCP requests that cannot accommodate a reply are closed without a response.
+clock error.
+
+By default, the server alters about 1% of replies to test client validation.
+Some fail verification by design. Use `-grease-rate 0` to disable this. UDP and
+TCP replies never exceed the request size. If a TCP request is too short for a
+reply, the server closes the connection.
 
 Google-Roughtime uses UDP only. Typed draft replies use the drafts 16-19 Merkle
 convention.
 
-**Either mode can also enable ML-DSA-44 over TCP.** This is a project extension
-specified by neither RFC 10049 nor any IETF Roughtime draft. Generate its root
-with `-pq-keygen` and enable it with `-pq-root-key-file`. Client commands
-require `-flex` for ML-DSA-44 on either port. Both roots may be configured. With
-two roots, RFC, drafts 10+, and ML-DSA-44 TCP requests need `SRV` to select a
-root.
+### ML-DSA-44
+
+Both ports support this experimental TCP extension. Generate its root with
+`-pq-keygen` and enable it with `-pq-root-key-file`. Client commands require
+`-flex` for ML-DSA-44 on either port. Both roots may be configured. With two
+roots, RFC, drafts 10+, and ML-DSA-44 TCP requests need `SRV` to select a root.
 
 The ML-DSA-44 extension follows the RFC v1 wire format with version ID
-`0x90000001` and larger keys and signatures. Flex clients send 8192-byte request
-packets including framing, or 8192-byte bodies with `-standard-size`. Signatures
-cover the RFC context prefix and message with an empty FIPS 204 context. Peers
-using the earlier draft signature format must update.
+`0x90000001` and larger keys and signatures. The client and stamp commands send
+8192-byte packets including framing, or 8192-byte bodies with `-standard-size`.
+Signatures cover the RFC context prefix and message with an empty FIPS 204
+context.
+
+### Metrics
 
 `-metrics-addr` enables unauthenticated `/metrics` and `/healthz` endpoints.
 Bind to loopback unless external access controls protect them.
@@ -81,10 +80,10 @@ Bind to loopback unless external access controls protect them.
 
 ```sh
 docker build -t roughtime .
-mkdir -p keys
+mkdir -p -m 700 keys
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/keys:/keys" \
   roughtime -keygen /keys/root.key
-docker run --read-only --user "$(id -u):$(id -g)" \
+docker run --rm --read-only --user "$(id -u):$(id -g)" \
   --cap-drop ALL --security-opt no-new-privileges \
   -p 5319:5319/udp -p 5319:5319/tcp -v "$PWD/keys:/keys:ro" \
   roughtime -root-key-file /keys/root.key
@@ -97,11 +96,12 @@ ports, add `-flex-port 2002` and publish port 2002 as well.
 
 ### roughtime-client
 
-Query a server with `-addr` and `-pubkey`, or use `-servers` for a server list
-and `-name` to select an entry.
+In a second terminal, read the local server's public key and query it. For a
+remote server, use a public key you trust in base64 or hex.
 
 ```sh
-roughtime-client -addr localhost:5319 -pubkey <key>
+PUBKEY=$(./roughtime -pubkey keys/root.key | awk '/base64/ {print $NF}')
+./roughtime-client -addr 127.0.0.1:5319 -pubkey "$PUBKEY"
 ```
 
 Strict server-list measurements require at least three witnesses with distinct
@@ -115,11 +115,11 @@ Flex mode defaults to one pass. `-two-pass` requires a complete measurement, and
 `-chain=false` queries concurrently. Single queries and partial chains are not
 complete RFC measurements.
 
-Strict requests have a 1024-byte body plus a 12-byte frame. Flex mode uses
-1024-byte total packets unless `-standard-size` is set. Strict clients fall back
-from UDP to TCP at the same endpoint. Retries use fresh nonces. A
-caller-supplied nonce stays fixed and shares one timeout across attempts and
-retry backoff.
+Strict requests have a 1024-byte body plus a 12-byte frame. In flex mode, framed
+Ed25519 requests total 1024 bytes unless `-standard-size` is set. Strict mode
+adds a TCP fallback for each UDP endpoint. Retries use fresh nonces unless the
+caller supplies one. A fixed nonce shares one timeout across attempts and retry
+backoff.
 
 Authenticated causal contradictions are saved locally to a private temporary
 JSON file. The client prints its path.
@@ -127,27 +127,27 @@ JSON file. The client prints its path.
 Drift depends on network asymmetry. Clock status checks overlap between the
 signed window and local exchange interval. The median does not prove agreement.
 
-The bundled `ecosystem.json` contains flex-mode server entries:
+Use `-servers` to query a list. The bundled `ecosystem.json` mixes RFC, draft,
+and experimental servers. Use `-flex` to query all three.
 
 ```sh
-roughtime-client -flex -servers ecosystem.json -all
+./roughtime-client -flex -servers ecosystem.json -all
 ```
 
 RFC server lists use integer versions, `publicKeyType: "ed25519"`, base64 keys,
-and UDP or TCP endpoints. Strict Go parsing requires HTTPS for optional
-`sources` and `reports` URLs. The commands use local server lists and save
-reports locally. Client and stamp commands also read textual versions, hex keys,
-and ML-DSA-44 entries without `-flex`. That flag controls wire compatibility.
-Direct flex queries offer RFC and drafts. Select Google through a server list.
+and UDP or TCP endpoints. Optional `sources` and `reports` URLs must use HTTPS.
+The client and stamp commands read mixed lists even in strict mode, which offers
+only version 1 and skips ML-DSA-44 and Google-Roughtime entries. Direct flex
+queries offer RFC and drafts. Select Google through a server list.
 
 ### roughtime-debug
 
 Inspect authenticated response fields and timing. Strict mode probes version 1.
-`-flex` scans all implemented versions, including typed and untyped draft-12
-forms. `-ver` selects one version.
+`-flex` scans versions compatible with the supplied key and transport, including
+both forms of the shared draft-12 version. `-ver` selects one version.
 
 ```sh
-roughtime-debug -addr localhost:5319 -pubkey <key>
+./roughtime-debug -addr 127.0.0.1:5319 -pubkey "$PUBKEY"
 ```
 
 `-scan-timeout` bounds the run. Flex UDP draft probes try both padding sizes.
@@ -160,7 +160,7 @@ uses fresh cryptographic nonces, and shares retry backoff across workers. Each
 query opens a connection.
 
 ```sh
-roughtime-bench -addr localhost:5319 -pubkey <key> -workers 64 -duration 10s
+./roughtime-bench -addr 127.0.0.1:5319 -pubkey "$PUBKEY" -duration 10s
 ```
 
 Flex mode uses persistent sockets without reconnect backoff. Add `-verify` to
@@ -170,14 +170,14 @@ Throughput counts successes. RTT excludes verification. Percentiles sample up to
 
 ### roughtime-stamp
 
-Create or verify a document timestamp receipt. Stamping queries three compatible
-endpoint-domain groups twice in the same order. Strict verification requires
-that complete structure. Flex mode also accepts self-contained one-pass receipts
-with at least two distinct trusted roots.
+Stamping queries three witnesses twice in the same order. Strict verification
+requires two passes across at least three distinct roots and endpoint-domain
+groups. Flex mode also accepts self-contained one-pass receipts with at least
+two distinct trusted roots. Supply a trusted server list as `servers.json`.
 
 ```sh
-roughtime-stamp -doc document.pdf -servers servers.json -out document.proof
-roughtime-stamp -mode verify -doc document.pdf -servers servers.json \
+./roughtime-stamp -doc document.pdf -servers servers.json -out document.proof
+./roughtime-stamp -mode verify -doc document.pdf -servers servers.json \
   -in document.proof
 ```
 
@@ -188,14 +188,15 @@ assumes a majority of roots give accurate times. Retain a trusted server list
 with the document and proof. Key revocation policy is the caller's
 responsibility.
 
-The proof file is synced before replacement. On Unix the command also syncs the
-parent directory.
+`-out` replaces any existing proof after syncing the file. On Unix the command
+also syncs the parent directory. Verification works offline.
 
 The first witness and network observers see the document's SHA-256 digest, which
 can reveal repeat stamps or known contents. Input must be a regular file,
 possibly reached through a symlink.
 
-Causal contradictions are saved locally as `<out>.malfeasance.*`.
+Stamping saves authenticated contradictions in `<out>.malfeasance.*` even when
+some witnesses fail to reply.
 
 ## Go API
 
@@ -204,10 +205,13 @@ concurrent queries, or `QueryChain` and `QueryChainWithNonce` for causal chains.
 Chain methods query the supplied order once. Complete RFC measurements require
 independent operators and both passes supplied by the caller.
 
+Use `ParseEcosystem` for RFC server lists. For mixed lists such as
+`ecosystem.json`, use `ParseEcosystemWithMode(data, protocol.Flex)`.
+
 Applications that change trust roots can call `client.ForgetServer(publicKey)`
 to release a retired root's retry state. It returns false while that root has an
-active or waiting query. Use it only for roots no longer queried; package-level
-`ForgetServer` manages the shared client's state.
+active or waiting query. The package-level `ForgetServer` manages the shared
+client's state.
 
 ```go
 client := &roughtime.Client{}
@@ -225,13 +229,16 @@ These authenticate the chain and witnesses without establishing measurement
 completeness.
 
 See the [protocol
-API](https://pkg.go.dev/github.com/tannerryan/roughtime/protocol) for legacy
-encoding options. Flex verification accepts both Merkle orders for draft 07 and
-typed drafts 14-19. RFC paths use RFC ordering.
+API](https://pkg.go.dev/github.com/tannerryan/roughtime/protocol) for encoding
+options. Flex verification accepts both Merkle orders for drafts 07-09, 11, and
+typed drafts 14-19. RFC paths use RFC ordering. Cloudflare's Go client expects
+the opposite Merkle order from this server for drafts 08 and 11, so it rejects
+batched replies for those drafts.
 
-Google chains use the reference's double-hash nonce derivation. Flex mode also
-verifies older single-hash proofs. MJD leap seconds add one second of
-uncertainty when converted to Go time.
+Google chains use double hashing. Flex mode also verifies single-hash Google
+proofs. For drafts 02-04, this library uses the full SHA-512 digest for 64-byte
+chain nonces. MJD leap seconds add one second of uncertainty when converted to
+Go time.
 
 `NewCertificate` advertises version 1. Use `NewCertificateWithVersions` for
 other version sets. Flex mode accepts draft signature contexts in version-1

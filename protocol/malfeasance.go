@@ -321,6 +321,9 @@ func parseMalfeasanceReport(data []byte, mode Mode) (*Chain, error) {
 			if c.Links[i].Response, err = base64.StdEncoding.DecodeString(report.Responses[i]); err != nil {
 				return nil, fmt.Errorf("protocol: legacy report link %d: decode response: %w", i, err)
 			}
+			if len(c.Links[i].Response) == 0 {
+				return nil, fmt.Errorf("protocol: legacy report link %d: missing response", i)
+			}
 		}
 		start := 0
 		if compatible {
@@ -355,15 +358,6 @@ func parseMalfeasanceReport(data []byte, mode Mode) (*Chain, error) {
 		if i > 0 && ml.Rand == "" {
 			return nil, fmt.Errorf("protocol: report link %d: missing rand", i)
 		}
-		if ml.PublicKey == "" {
-			return nil, fmt.Errorf("protocol: report link %d: missing publicKey", i)
-		}
-		if ml.Request == "" {
-			return nil, fmt.Errorf("protocol: report link %d: missing request", i)
-		}
-		if ml.Response == "" {
-			return nil, fmt.Errorf("protocol: report link %d: missing response", i)
-		}
 		if ml.Rand != "" {
 			if c.Links[i].Rand, err = base64.StdEncoding.DecodeString(ml.Rand); err != nil {
 				return nil, fmt.Errorf("protocol: report link %d: decode rand: %w", i, err)
@@ -375,11 +369,20 @@ func parseMalfeasanceReport(data []byte, mode Mode) (*Chain, error) {
 		if c.Links[i].PublicKey, err = base64.StdEncoding.DecodeString(ml.PublicKey); err != nil {
 			return nil, fmt.Errorf("protocol: report link %d: decode publicKey: %w", i, err)
 		}
+		if len(c.Links[i].PublicKey) == 0 {
+			return nil, fmt.Errorf("protocol: report link %d: missing publicKey", i)
+		}
 		if c.Links[i].Request, err = base64.StdEncoding.DecodeString(ml.Request); err != nil {
 			return nil, fmt.Errorf("protocol: report link %d: decode request: %w", i, err)
 		}
+		if len(c.Links[i].Request) == 0 {
+			return nil, fmt.Errorf("protocol: report link %d: missing request", i)
+		}
 		if c.Links[i].Response, err = base64.StdEncoding.DecodeString(ml.Response); err != nil {
 			return nil, fmt.Errorf("protocol: report link %d: decode response: %w", i, err)
+		}
+		if len(c.Links[i].Response) == 0 {
+			return nil, fmt.Errorf("protocol: report link %d: missing response", i)
 		}
 	}
 
@@ -401,12 +404,12 @@ func parseEarlyMalfeasanceReport(data []byte) (*Chain, error) {
 	}
 	c := &Chain{Links: make([]ChainLink, len(report))}
 	for i, entry := range report {
-		if entry.ResponsePacket == "" {
-			return nil, fmt.Errorf("protocol: early report link %d: missing response_packet", i)
-		}
 		response, err := base64.StdEncoding.DecodeString(entry.ResponsePacket)
 		if err != nil {
 			return nil, fmt.Errorf("protocol: early report link %d: decode response_packet: %w", i, err)
+		}
+		if len(response) == 0 {
+			return nil, fmt.Errorf("protocol: early report link %d: missing response_packet", i)
 		}
 		c.Links[i].Response = response
 		if i+1 == len(report) {

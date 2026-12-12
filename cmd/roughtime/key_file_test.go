@@ -100,3 +100,25 @@ func TestReadPrivateKeyFileFIFO(t *testing.T) {
 		t.Fatalf("FIFO read did not reject promptly: %v (context: %v)\n%s", err, ctx.Err(), output)
 	}
 }
+
+func TestSeedFileUsesResolvedParent(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "keys", "child")
+	if err := os.MkdirAll(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	path := link + "/../seed"
+	if err := writeSeedFile(path, ed25519SeedHeader, make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if err := derivePublicKey(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keys", "seed")); err != nil {
+		t.Fatal(err)
+	}
+}

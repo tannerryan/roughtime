@@ -31,6 +31,7 @@ func TestAuthenticatedTransports(t *testing.T) {
 		{name: "draft07", version: VersionDraft07},
 		{name: "draft08", version: VersionDraft08},
 		{name: "draft10", version: VersionDraft10},
+		{name: "draft11", version: VersionDraft11},
 		{name: "draft12", version: VersionDraft12, request: RequestOptions{Mode: Flex, OmitTYPE: true}},
 		{name: "draft14", version: VersionDraft12, nodeFirst: true},
 		{name: "draft16", version: VersionDraft12},
@@ -96,6 +97,11 @@ func TestAuthenticatedTransports(t *testing.T) {
 				got, radius, err := VerifyReplyWithOptions(versions, reply, rootPK, nonce, request, VerifyOptions{Mode: Flex})
 				if err != nil || !got.Equal(midpoint) || radius != 3*time.Second || rtt <= 0 || localNow.IsZero() {
 					t.Fatalf("verified exchange: midpoint=%s radius=%s RTT=%s local=%s error=%v", got, radius, rtt, localNow, err)
+				}
+				if tc.version != Version1 {
+					if _, _, err := VerifyReply(versions, reply, rootPK, nonce, request); err == nil {
+						t.Fatal("strict verifier accepted a flex-only reply")
+					}
 				}
 			})
 		}

@@ -30,6 +30,8 @@ const MaxEcosystemBytes = 4 * 1024 * 1024
 // ecosystemFile is the top-level JSON shape of a Roughtime ecosystem document.
 type ecosystemFile struct {
 	Servers ecosystemServers `json:"servers"`
+	Sources json.RawMessage  `json:"sources,omitempty"`
+	Reports json.RawMessage  `json:"reports,omitempty"`
 }
 
 // ecosystemServers enforces the entry cap while decoding the servers array.
@@ -66,11 +68,19 @@ func (servers *ecosystemServers) UnmarshalJSON(data []byte) error {
 
 // ecosystemServer is one entry in an ecosystem document.
 type ecosystemServer struct {
-	Name          string             `json:"name"`
-	Version       flexString         `json:"version"`
+	Name          *string            `json:"name"`
+	Version       ecosystemVersion   `json:"version"`
 	PublicKeyType string             `json:"publicKeyType"`
 	PublicKey     string             `json:"publicKey"`
-	Addresses     []ecosystemAddress `json:"addresses"`
+	Addresses     ecosystemAddresses `json:"addresses"`
+}
+
+type ecosystemAddresses []ecosystemAddress
+
+// Start each array fresh so duplicate fields cannot inherit earlier endpoints.
+func (a *ecosystemAddresses) UnmarshalJSON(data []byte) error {
+	*a = nil
+	return json.Unmarshal(data, (*[]ecosystemAddress)(a))
 }
 
 // ecosystemAddress is one transport-tagged address from an ecosystem entry.
@@ -79,23 +89,23 @@ type ecosystemAddress struct {
 	Address  string `json:"address"`
 }
 
-// flexString decodes a JSON field that may be either a string or an integer.
-type flexString string
+// ecosystemVersion preserves the JSON type for strict validation.
+type ecosystemVersion struct {
+	value   string
+	numeric bool
+}
 
 // googleEcosystemVersion is the numeric Google-Roughtime label.
 const googleEcosystemVersion = "3000600613"
 
-// UnmarshalJSON accepts a JSON string or non-negative integer (uint32 range)
-// and stringifies integers.
-func (v *flexString) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err == nil {
-		*v = flexString(s)
-		return nil
+// UnmarshalJSON treats null as an unspecified version in flex mode.
+func (v *ecosystemVersion) UnmarshalJSON(b []byte) error {
+	if b[0] == '"' || bytes.Equal(b, []byte("null")) {
+		*v = ecosystemVersion{}
+		return json.Unmarshal(b, &v.value)
 	}
-	var n uint32
-	if err := json.Unmarshal(b, &n); err == nil {
-		*v = flexString(fmt.Sprintf("%d", n))
+	if _, err := strconv.ParseUint(string(b), 10, 32); err == nil {
+		*v = ecosystemVersion{value: string(b), numeric: true}
 		return nil
 	}
 	return fmt.Errorf("version must be a string or integer, got %s", SanitizeForDisplay(truncateForErr(string(b))))
@@ -103,8 +113,8 @@ func (v *flexString) UnmarshalJSON(b []byte) error {
 
 // MarshalJSON preserves numeric server-list versions as JSON integers while
 // retaining legacy textual labels used by existing ecosystem files.
-func (v flexString) MarshalJSON() ([]byte, error) {
-	s := string(v)
+func (v ecosystemVersion) MarshalJSON() ([]byte, error) {
+	s := v.value
 	if n, err := strconv.ParseUint(s, 10, 32); err == nil && strconv.FormatUint(n, 10) == s {
 		return []byte(s), nil
 	}
@@ -135,26 +145,9 @@ func ParseEcosystemWithMode(data []byte, mode protocol.Mode) ([]Server, error) {
 		return nil, fmt.Errorf("roughtime: parsing ecosystem: %w", err)
 	}
 	if mode == protocol.Strict {
-		// strict preserves RFC field types and distinguishes missing fields
-		// from zero values.
-		var strict struct {
-			Sources json.RawMessage `json:"sources"` // optional HTTPS source URLs
-			Reports json.RawMessage `json:"reports"` // optional HTTPS reporting URL
-			// Servers retains required RFC metadata before compatibility
-			// normalization.
-			Servers []struct {
-				Name          *string `json:"name"`          // required server name
-				Version       *uint32 `json:"version"`       // required integer version
-				PublicKeyType string  `json:"publicKeyType"` // signature scheme, required to be ed25519
-				PublicKey     string  `json:"publicKey"`     // base64 root public key
-			} `json:"servers"`
-		}
-		if err := json.Unmarshal(data, &strict); err != nil {
-			return nil, fmt.Errorf("roughtime: RFC server-list version must be an integer: %w", err)
-		}
-		if len(strict.Sources) != 0 {
+		if len(f.Sources) != 0 {
 			var sources []string
-			if err := json.Unmarshal(strict.Sources, &sources); err != nil || sources == nil {
+			if err := json.Unmarshal(f.Sources, &sources); err != nil || sources == nil {
 				return nil, errors.New("roughtime: sources must be a list of HTTPS URLs")
 			}
 			for _, source := range sources {
@@ -163,76 +156,82 @@ func ParseEcosystemWithMode(data []byte, mode protocol.Mode) ([]Server, error) {
 				}
 			}
 		}
-		if len(strict.Reports) != 0 {
+		if len(f.Reports) != 0 {
 			var reports string
-			if err := json.Unmarshal(strict.Reports, &reports); err != nil {
+			if err := json.Unmarshal(f.Reports, &reports); err != nil {
 				return nil, errors.New("roughtime: reports must be an HTTPS URL")
 			}
 			if err := validateHTTPSURL(reports); err != nil {
 				return nil, fmt.Errorf("roughtime: reports: %w", err)
 			}
 		}
-		for i, s := range strict.Servers {
-			if s.Name == nil {
-				return nil, fmt.Errorf("roughtime: server %d requires a name", i)
-			}
-			if s.Version == nil || s.PublicKeyType != "ed25519" {
-				return nil, fmt.Errorf("roughtime: server %d requires an integer version and ed25519 publicKeyType", i)
-			}
-			if pk, err := base64.StdEncoding.DecodeString(s.PublicKey); err != nil || len(pk) != 32 {
-				return nil, fmt.Errorf("roughtime: server %d requires a base64 Ed25519 key", i)
-			}
-		}
 	}
 	if len(f.Servers) == 0 {
 		return nil, errors.New("roughtime: ecosystem has no servers")
 	}
-	if len(f.Servers) > MaxEcosystemServers {
-		return nil, fmt.Errorf("roughtime: ecosystem has %d entries (max %d)", len(f.Servers), MaxEcosystemServers)
-	}
 	out := make([]Server, 0, len(f.Servers))
 	for i, es := range f.Servers {
-		if err := validateSemanticField("name", es.Name); err != nil {
+		var name string
+		if es.Name != nil {
+			name = *es.Name
+		} else if mode == protocol.Strict {
+			return nil, fmt.Errorf("roughtime: server %d requires a name", i)
+		}
+		if err := validateSemanticField("name", name); err != nil {
 			return nil, fmt.Errorf("roughtime: server %d: %w", i, err)
 		}
-		if err := validateSemanticField("version", string(es.Version)); err != nil {
-			return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, SanitizeForDisplay(es.Name), err)
+		if err := validateSemanticField("version", es.Version.value); err != nil {
+			return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, name, err)
 		}
 		if err := validateSemanticField("publicKeyType", es.PublicKeyType); err != nil {
-			return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, SanitizeForDisplay(es.Name), err)
+			return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, name, err)
 		}
-		pk, err := DecodePublicKey(es.PublicKey)
-		if err != nil {
-			return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, SanitizeForDisplay(es.Name), err)
+		var pk []byte
+		var err error
+		if mode == protocol.Strict {
+			if !es.Version.numeric || es.PublicKeyType != "ed25519" {
+				return nil, fmt.Errorf("roughtime: server %d requires an integer version and ed25519 publicKeyType", i)
+			}
+			if len(es.PublicKey) <= maxEncodedPublicKeyLen {
+				pk, err = base64.StdEncoding.DecodeString(es.PublicKey)
+			}
+			if err != nil || len(pk) != 32 {
+				return nil, fmt.Errorf("roughtime: server %d requires a base64 Ed25519 key", i)
+			}
+		} else {
+			pk, err = DecodePublicKey(es.PublicKey)
+			if err != nil {
+				return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, name, err)
+			}
 		}
-		if es.PublicKeyType != "" {
+		if mode == protocol.Flex && es.PublicKeyType != "" {
 			sch, _ := SchemeOfKey(pk) // length already validated by DecodePublicKey
 			want := publicKeyTypeFor(sch)
 			if !strings.EqualFold(es.PublicKeyType, want) {
 				return nil, fmt.Errorf("roughtime: server %d (%s): publicKeyType %q does not match decoded key (expected %q)",
-					i, SanitizeForDisplay(es.Name), SanitizeForDisplay(es.PublicKeyType), want)
+					i, name, SanitizeForDisplay(es.PublicKeyType), want)
 			}
 		}
 		if len(es.Addresses) == 0 {
-			return nil, fmt.Errorf("roughtime: server %d (%s): no addresses", i, SanitizeForDisplay(es.Name))
+			return nil, fmt.Errorf("roughtime: server %d (%s): no addresses", i, name)
 		}
 		addrs := make([]Address, 0, len(es.Addresses))
 		for _, a := range es.Addresses {
 			if err := validateSemanticField("transport", a.Protocol); err != nil {
-				return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, SanitizeForDisplay(es.Name), err)
+				return nil, fmt.Errorf("roughtime: server %d (%s): %w", i, name, err)
 			}
 			t := strings.ToLower(a.Protocol)
 			if t != "udp" && t != "tcp" || mode == protocol.Strict && t != a.Protocol {
-				return nil, fmt.Errorf("roughtime: server %d (%s): unsupported transport %q", i, SanitizeForDisplay(es.Name), SanitizeForDisplay(a.Protocol))
+				return nil, fmt.Errorf("roughtime: server %d (%s): unsupported transport %q", i, name, SanitizeForDisplay(a.Protocol))
 			}
 			if err := validateEndpoint(a.Address, mode); err != nil {
-				return nil, fmt.Errorf("roughtime: server %d (%s): bad address %q: %w", i, SanitizeForDisplay(es.Name), SanitizeForDisplay(a.Address), err)
+				return nil, fmt.Errorf("roughtime: server %d (%s): bad address %q: %w", i, name, SanitizeForDisplay(a.Address), err)
 			}
 			addrs = append(addrs, Address{Transport: t, Address: a.Address})
 		}
 		s := Server{
-			Name:      es.Name,
-			Version:   string(es.Version),
+			Name:      name,
+			Version:   es.Version.value,
 			PublicKey: pk,
 			Addresses: addrs,
 		}
@@ -356,8 +355,8 @@ func MarshalEcosystemWithMode(servers []Server, mode protocol.Mode) ([]byte, err
 			addrs = append(addrs, ecosystemAddress{Protocol: t, Address: a.Address})
 		}
 		out.Servers = append(out.Servers, ecosystemServer{
-			Name:          s.Name,
-			Version:       flexString(version),
+			Name:          &s.Name,
+			Version:       ecosystemVersion{value: version},
 			PublicKeyType: publicKeyTypeFor(sch),
 			PublicKey:     base64.StdEncoding.EncodeToString(s.PublicKey),
 			Addresses:     addrs,

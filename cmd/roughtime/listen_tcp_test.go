@@ -27,8 +27,8 @@ import (
 // race.
 func startListenTCP(t *testing.T, edState, pqState *atomic.Pointer[certState]) (int, chan error, context.CancelFunc) {
 	t.Helper()
-	savedFlexPort := *flexPort
-	t.Cleanup(func() { *flexPort = savedFlexPort })
+	savedPort, savedFlexPort := *port, *flexPort
+	t.Cleanup(func() { *port, *flexPort = savedPort, savedFlexPort })
 	const maxAttempts = 5
 	for range maxAttempts {
 		p := pickFreeTCPPort(t)
@@ -357,7 +357,7 @@ func TestListenTCPRejectsBadMagic(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	var scratch [1]byte
-	if _, err := conn.Read(scratch[:]); err == nil {
+	if _, err := conn.Read(scratch[:]); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF after bad magic, got err=%v", err)
 	}
 	_ = conn.Close()
@@ -382,7 +382,7 @@ func TestListenTCPRejectsOversizeLength(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	var scratch [1]byte
-	if _, err := conn.Read(scratch[:]); err == nil {
+	if _, err := conn.Read(scratch[:]); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF after oversize length, got err=%v", err)
 	}
 	_ = conn.Close()
@@ -407,7 +407,7 @@ func TestListenTCPRejectsZeroBody(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	var scratch [1]byte
-	if _, err := conn.Read(scratch[:]); err == nil {
+	if _, err := conn.Read(scratch[:]); !errors.Is(err, io.EOF) {
 		t.Fatal("expected EOF after zero body")
 	}
 	if got := droppedFor(transportTCP, dropFraming); got <= startDropped {
@@ -438,7 +438,7 @@ func TestListenTCPRejectsShortBody(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	var scratch [1]byte
-	if _, err := conn.Read(scratch[:]); err == nil {
+	if _, err := conn.Read(scratch[:]); !errors.Is(err, io.EOF) {
 		t.Fatal("expected EOF after short body timeout")
 	}
 	if got := droppedFor(transportTCP, dropRead); got <= startDropped {
@@ -474,37 +474,19 @@ func TestListenTCPIdleTimeoutClosesConn(t *testing.T) {
 	}
 }
 
-// TestListenTCPShutdownForceClose covers shutdown after the grace period.
-func TestListenTCPShutdownForceClose(t *testing.T) {
-	prevGrace, prevIdle := tcpShutdownGrace, tcpIdleTimeout
-	tcpShutdownGrace = 100 * time.Millisecond
-	tcpIdleTimeout = 30 * time.Second
-	t.Cleanup(func() { tcpShutdownGrace = prevGrace; tcpIdleTimeout = prevIdle })
-
-	_, edState := newCertState(t)
-	initialAccepted := statsTCPAccepted.Load()
+// A client waiting between requests must not hold shutdown open for the full
+// write grace period.
+func TestListenTCPShutdownWakesIdleConnection(t *testing.T) {
+	rootPK, edState := newCertState(t)
 	p, done, cancel := startListenTCP(t, edState, nil)
 
 	conn := dialTCP(t, p)
 	defer func() { _ = conn.Close() }()
-	// poll until accept counter advances. The brief grace below covers the gap
-	// before live.add(c) lands
-	deadline := time.Now().Add(time.Second)
-	for statsTCPAccepted.Load() <= initialAccepted && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(5 * time.Millisecond)
+	tcpRoundTrip(t, conn, tcpTestRequest(t, rootPK))
 
-	cancelStart := time.Now()
 	cancel()
-	if err := awaitTest(t, done, 5*time.Second, "listenTCP forced shutdown"); err != nil {
+	if err := awaitTest(t, done, 2*time.Second, "shutdown with idle client"); err != nil {
 		t.Fatalf("listenTCP: %v", err)
-	}
-	elapsed := time.Since(cancelStart)
-	// Must exit well inside tcpIdleTimeout
-	if elapsed > 2*time.Second {
-		t.Fatalf("shutdown took %s, force-close path not taken (grace=%s, idle=%s)",
-			elapsed, tcpShutdownGrace, tcpIdleTimeout)
 	}
 }
 
@@ -518,20 +500,14 @@ func TestListenTCPRejectsAtMaxConnections(t *testing.T) {
 	tcpIdleTimeout = 5 * time.Second
 	t.Cleanup(func() { tcpIdleTimeout = prevIdle })
 
-	_, edState := newCertState(t)
+	rootPK, edState := newCertState(t)
 	startRejected := statsTCPRejected.Load()
-	startAccepted := statsTCPAccepted.Load()
 	p, done, cancel := startListenTCP(t, edState, nil)
 
 	// First conn occupies the only slot, so hold it idle so it stays counted
 	hold := dialTCP(t, p)
 	defer func() { _ = hold.Close() }()
-	deadline := time.Now().Add(time.Second)
-	for statsTCPAccepted.Load() <= startAccepted && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	// brief settle so live.add lands before the second dial
-	time.Sleep(10 * time.Millisecond)
+	tcpRoundTrip(t, hold, tcpTestRequest(t, rootPK))
 
 	// Second conn must be rejected. The listener accepts then closes
 	rej, err := net.DialTimeout("tcp", net.JoinHostPort("::1", strconv.Itoa(p)), time.Second)
@@ -541,7 +517,7 @@ func TestListenTCPRejectsAtMaxConnections(t *testing.T) {
 	defer func() { _ = rej.Close() }()
 	_ = rej.SetDeadline(time.Now().Add(2 * time.Second))
 	var scratch [1]byte
-	if _, err := rej.Read(scratch[:]); err == nil {
+	if _, err := rej.Read(scratch[:]); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF on max-conns reject, got err=%v", err)
 	}
 

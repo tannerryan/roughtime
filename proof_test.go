@@ -181,6 +181,9 @@ func TestChainResultProof(t *testing.T) {
 	if proof.Len() != 2 {
 		t.Fatalf("Len = %d, want 2", proof.Len())
 	}
+	// The caller can reuse response buffers without changing the proof.
+	clear(cr.Results[0].Response.Request)
+	clear(cr.Results[0].Response.Reply)
 	if err := proof.Verify(); err != nil {
 		t.Fatalf("Verify: %v", err)
 	}

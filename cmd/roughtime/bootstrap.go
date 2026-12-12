@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/mldsa"
@@ -116,8 +117,8 @@ func acquireCurrent(state *atomic.Pointer[certState]) *certState {
 	}
 }
 
-// retire prevents new signing operations and wipes the online signing key after
-// every operation already using the state has completed.
+// retire waits for active signers, then clears the Ed25519 key or releases the
+// ML-DSA key reference.
 func (s *certState) retire() {
 	if s == nil {
 		return
@@ -151,8 +152,8 @@ func writeSeedFile(path, header string, seed []byte) error {
 	encoded[len(encoded)-1] = '\n'
 	defer clear(encoded)
 
-	path = filepath.Clean(path)
-	dirPath := filepath.Dir(path)
+	dirPath, _ := filepath.Split(path)
+	dirPath = cmp.Or(dirPath, ".")
 	dir, err := os.Open(dirPath)
 	if err != nil {
 		return fmt.Errorf("opening seed directory: %w", err)
@@ -234,7 +235,6 @@ func generateMLDSA44Keypair(path string) error {
 // derivePublicKey reads an Ed25519 root seed and prints the public key,
 // accepting headered or legacy bare-hex format.
 func derivePublicKey(path string) error {
-	path = filepath.Clean(path)
 	raw, err := readPrivateKeyFile(path, "root")
 	if err != nil {
 		return err
@@ -259,7 +259,6 @@ func derivePublicKey(path string) error {
 // deriveMLDSA44PublicKey reads an ML-DSA-44 root seed and prints the public
 // key. The header is required.
 func deriveMLDSA44PublicKey(path string) error {
-	path = filepath.Clean(path)
 	raw, err := readPrivateKeyFile(path, "PQ root")
 	if err != nil {
 		return err
@@ -307,16 +306,18 @@ func readPrivateKeyFile(path, role string) ([]byte, error) {
 	if mode := info.Mode().Perm(); mode&0o077 != 0 {
 		return nil, fmt.Errorf("%s key file %s has insecure mode %#o (must be 0600 or stricter)", role, path, mode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxPrivateKeyFileBytes+1))
-	if err != nil {
+	// Read into one buffer so clearing it covers the entire seed.
+	raw := make([]byte, maxPrivateKeyFileBytes+1)
+	n, err := io.ReadFull(f, raw)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		clear(raw)
 		return nil, fmt.Errorf("reading %s signing key file: %w", role, err)
 	}
-	if len(raw) > maxPrivateKeyFileBytes {
+	if n > maxPrivateKeyFileBytes {
 		clear(raw)
 		return nil, fmt.Errorf("%s key file exceeds %d bytes", role, maxPrivateKeyFileBytes)
 	}
-	return raw, nil
+	return raw[:n], nil
 }
 
 // parseSeed extracts a hex-encoded seed from raw, optionally accepting legacy
@@ -364,7 +365,7 @@ func parseSeed(raw []byte, path, header, label string, wantLen int, acceptBareHe
 // provisionCertificateKey reads the Ed25519 root seed and signs a fresh online
 // delegation.
 func provisionCertificateKey() (*protocol.Certificate, ed25519.PublicKey, ed25519.PublicKey, time.Time, error) {
-	path := filepath.Clean(*rootKeySeedHexFile)
+	path := *rootKeySeedHexFile
 
 	raw, err := readPrivateKeyFile(path, "root")
 	if err != nil {
@@ -400,7 +401,7 @@ func provisionCertificateKey() (*protocol.Certificate, ed25519.PublicKey, ed2551
 // provisionMLDSA44CertificateKey reads the ML-DSA-44 root seed and signs a
 // fresh online delegation.
 func provisionMLDSA44CertificateKey() (*protocol.Certificate, []byte, []byte, time.Time, error) {
-	path := filepath.Clean(*pqRootKeySeedHexFile)
+	path := *pqRootKeySeedHexFile
 
 	raw, err := readPrivateKeyFile(path, "PQ root")
 	if err != nil {

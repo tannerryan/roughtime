@@ -21,10 +21,10 @@ func TestConsensus(t *testing.T) {
 		return roughtime.Result{Response: &roughtime.Response{Midpoint: now.Add(d), LocalNow: now}}
 	}
 	results := []roughtime.Result{
-		mk(50*time.Millisecond, true),
-		mk(0, false), // failure: ignored
 		mk(100*time.Millisecond, true),
+		mk(0, false), // failure: ignored
 		mk(150*time.Millisecond, true),
+		mk(50*time.Millisecond, true),
 	}
 	c := roughtime.Consensus(results)
 	if c.Samples != 3 {
@@ -49,9 +49,9 @@ func TestConsensusEvenN(t *testing.T) {
 		return roughtime.Result{Response: &roughtime.Response{Midpoint: now.Add(d), LocalNow: now}}
 	}
 	results := []roughtime.Result{
+		mk(30 * time.Millisecond),
 		mk(10 * time.Millisecond),
 		mk(20 * time.Millisecond),
-		mk(30 * time.Millisecond),
 		mk(40 * time.Millisecond),
 	}
 	c := roughtime.Consensus(results)

@@ -4,7 +4,6 @@
 package roughtime
 
 import (
-	"bytes"
 	"strings"
 	"time"
 
@@ -55,7 +54,7 @@ func (r *Response) InSync() bool {
 	return d >= -r.Radius && d <= r.Radius
 }
 
-// buildResponse assembles a [Response] from a successful verification.
+// buildResponse takes ownership of the verified request and reply.
 func buildResponse(s Server, addr Address, request, reply []byte, midpoint time.Time, radius time.Duration, rtt time.Duration, localNow time.Time) *Response {
 	r := &Response{
 		Server:          s,
@@ -64,8 +63,8 @@ func buildResponse(s Server, addr Address, request, reply []byte, midpoint time.
 		Radius:          radius,
 		RTT:             rtt,
 		LocalNow:        localNow,
-		Request:         bytes.Clone(request),
-		Reply:           bytes.Clone(reply),
+		Request:         request,
+		Reply:           reply,
 		AmplificationOK: !strings.EqualFold(addr.Transport, "udp") || len(reply) <= len(request),
 	}
 	if ver, ok := protocol.ExtractVersion(reply); ok {

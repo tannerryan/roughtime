@@ -64,11 +64,10 @@ func VerifyReplyWithOptions(versions []Version, reply, rootPK, nonce, requestByt
 		if !bytes.Equal(parsedRequest.Nonce, nonce) {
 			return time.Time{}, 0, errors.New("protocol: request NONC does not match supplied nonce")
 		}
-		if len(parsedRequest.Versions) == 0 {
-			offeredVersions = []Version{VersionGoogle}
-		} else {
-			offeredVersions = parsedRequest.Versions
+		if (bestVer == VersionGoogle) != (len(parsedRequest.Versions) == 0) {
+			return time.Time{}, 0, errors.New("protocol: request framing does not match offered versions")
 		}
+		offeredVersions = parsedRequest.Versions
 	}
 
 	// unwrap with the client's best version, refine once server VER is known
@@ -94,7 +93,7 @@ func VerifyReplyWithOptions(versions []Version, reply, rootPK, nonce, requestByt
 	g := bestG
 	if bestVer != VersionGoogle {
 		if respVer, ok := extractResponseVER(resp, srep); ok {
-			if !versionOffered(respVer, versions) || !versionOffered(respVer, offeredVersions) {
+			if respVer == VersionGoogle || !versionOffered(respVer, versions) || !versionOffered(respVer, offeredVersions) {
 				return time.Time{}, 0, errors.New("protocol: server chose version not offered by client")
 			}
 			if !isRecognizedVersion(respVer) {
@@ -202,7 +201,7 @@ func verifySREPVersions(srep map[uint32][]byte, clientVersions []Version, g wire
 	if g >= groupD14 && nv > maxVersionList {
 		return fmt.Errorf("protocol: VERS has %d entries (max %d)", nv, maxVersionList)
 	}
-	serverSupports := make(map[Version]bool, nv)
+	found := false
 	var prev Version
 	for i := 0; i < len(versBytes); i += 4 {
 		v := Version(binary.LittleEndian.Uint32(versBytes[i : i+4]))
@@ -210,12 +209,12 @@ func verifySREPVersions(srep map[uint32][]byte, clientVersions []Version, g wire
 			return errors.New("protocol: VERS not sorted in ascending order")
 		}
 		prev = v
-		serverSupports[v] = true
+		found = found || v == chosen
 		if !usesRFCFormat(g) && isRecognizedVersion(v) && (v == VersionMLDSA44) != (chosen == VersionMLDSA44) {
 			return errors.New("protocol: VERS mixes incompatible signature schemes")
 		}
 	}
-	if !serverSupports[chosen] {
+	if !found {
 		return fmt.Errorf("protocol: server chose version %s not present in signed VERS list", chosen)
 	}
 	return nil

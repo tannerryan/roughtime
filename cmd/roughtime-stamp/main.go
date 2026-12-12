@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -144,34 +145,19 @@ func stamp(ctx context.Context) error {
 		return fmt.Errorf("query chain: %w", err)
 	}
 	proof, err := chain.Proof()
-	if err != nil || proof.Len() != 2*stampWitnesses {
+	if proof.Len() != 2*stampWitnesses {
 		printFailures(chain.Results)
-		completed := 0
-		if proof != nil {
-			completed = proof.Len()
-		}
-		return fmt.Errorf("completed %d of %d required witness queries", completed, 2*stampWitnesses)
+	}
+	if err != nil {
+		return fmt.Errorf("completed 0 of %d required witness queries: %w", 2*stampWitnesses, err)
 	}
 	data, err := proof.MarshalGzip()
 	if err != nil {
 		return fmt.Errorf("serializing proof: %w", err)
 	}
-	parsed, err := roughtime.ParseProofWithMode(data, protocolMode())
+	parsed, err := checkStampProof(data, servers, *outPath)
 	if err != nil {
-		return fmt.Errorf("checking serialized proof: %w", err)
-	}
-	if err := parsed.Trust(servers); err != nil {
-		return fmt.Errorf("serialized proof trust: %w", err)
-	}
-	if err := parsed.Verify(); err != nil {
-		if errors.Is(err, roughtime.ErrCausalOrder) {
-			path, saveErr := writeMalfeasance(*outPath, data)
-			if saveErr != nil {
-				return fmt.Errorf("serialized proof verify: %w. Saving evidence: %v", err, saveErr)
-			}
-			return fmt.Errorf("serialized proof verify: %w. Evidence saved to %s", err, display(path))
-		}
-		return fmt.Errorf("serialized proof verify: %w", err)
+		return err
 	}
 	links, err := parsed.Links()
 	if err != nil {
@@ -198,6 +184,32 @@ func stamp(ctx context.Context) error {
 	}
 	printReceipt(*docPath, size, digest, *outPath, len(data), links, profile)
 	return nil
+}
+
+// A partial chain can prove a contradiction even when it cannot serve as a
+// receipt.
+func checkStampProof(data []byte, servers []roughtime.Server, path string) (*roughtime.Proof, error) {
+	parsed, err := roughtime.ParseProofWithMode(data, protocolMode())
+	if err != nil {
+		return nil, fmt.Errorf("checking serialized proof: %w", err)
+	}
+	if err := parsed.Trust(servers); err != nil {
+		return nil, fmt.Errorf("serialized proof trust: %w", err)
+	}
+	if err := parsed.Verify(); err != nil {
+		if errors.Is(err, roughtime.ErrCausalOrder) {
+			evidence, saveErr := writeMalfeasance(path, data)
+			if saveErr != nil {
+				return nil, fmt.Errorf("serialized proof verify: %w. Saving evidence: %v", err, saveErr)
+			}
+			return nil, fmt.Errorf("serialized proof verify: %w. Evidence saved to %s", err, display(evidence))
+		}
+		return nil, fmt.Errorf("serialized proof verify: %w", err)
+	}
+	if parsed.Len() != 2*stampWitnesses {
+		return nil, fmt.Errorf("completed %d of %d required witness queries", parsed.Len(), 2*stampWitnesses)
+	}
+	return parsed, nil
 }
 
 // verify validates a stored receipt against its document and trust store.
@@ -266,12 +278,17 @@ func hashDocument(ctx context.Context, path string) ([]byte, int64, error) {
 		return nil, 0, fmt.Errorf("stat document: %w", err)
 	}
 	hash := sha256.New()
-	buffer := make([]byte, 1024*1024)
+	remaining := info.Size()
+	buffer := make([]byte, min(max(info.Size(), 32*1024), 1024*1024))
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
 		n, readErr := f.Read(buffer)
+		remaining -= int64(n)
+		if remaining < 0 || errors.Is(readErr, io.EOF) && remaining != 0 {
+			return nil, 0, fmt.Errorf("%s changed while hashing", path)
+		}
 		if n > 0 {
 			_, _ = hash.Write(buffer[:n])
 		}
@@ -289,7 +306,7 @@ func hashDocument(ctx context.Context, path string) ([]byte, int64, error) {
 	if after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) || after.Mode() != info.Mode() {
 		return nil, 0, fmt.Errorf("%s changed while hashing", path)
 	}
-	pathInfo, err := os.Stat(filepath.Clean(path))
+	pathInfo, err := os.Stat(path)
 	if err != nil {
 		return nil, 0, fmt.Errorf("stat document path after hashing: %w", err)
 	}
@@ -301,15 +318,11 @@ func hashDocument(ctx context.Context, path string) ([]byte, int64, error) {
 
 // rejectSamePath rejects paths that name the same file.
 func rejectSamePath(aName, aPath, bName, bPath string) error {
-	aClean := filepath.Clean(aPath)
-	bClean := filepath.Clean(bPath)
-	a, errA := filepath.Abs(aClean)
-	b, errB := filepath.Abs(bClean)
-	if errA == nil && errB == nil && a == b {
+	if aPath == bPath {
 		return fmt.Errorf("%s must not be the same path as %s", aName, bName)
 	}
-	aInfo, aErr := os.Stat(aClean)
-	bInfo, bErr := os.Stat(bClean)
+	aInfo, aErr := os.Stat(aPath)
+	bInfo, bErr := os.Stat(bPath)
 	if aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo) {
 		return fmt.Errorf("%s must not refer to the same file as %s", aName, bName)
 	}
@@ -417,8 +430,8 @@ func writeProofAtomic(ctx context.Context, path string, data []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path = filepath.Clean(path)
-	dirPath := filepath.Dir(path)
+	dirPath, _ := filepath.Split(path)
+	dirPath = cmp.Or(dirPath, ".")
 	dir, err := os.Open(dirPath)
 	if err != nil {
 		return fmt.Errorf("opening proof directory: %w", err)
@@ -459,7 +472,8 @@ func writeProofAtomic(ctx context.Context, path string, data []byte) error {
 // writeMalfeasance saves causal evidence without replacing the requested
 // receipt.
 func writeMalfeasance(path string, data []byte) (string, error) {
-	dirPath := filepath.Dir(path)
+	dirPath, _ := filepath.Split(path)
+	dirPath = cmp.Or(dirPath, ".")
 	dir, err := os.Open(dirPath)
 	if err != nil {
 		return "", err

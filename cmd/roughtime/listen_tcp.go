@@ -108,6 +108,17 @@ func (s *activeConnSet) remove(c net.Conn) {
 	s.mu.Unlock()
 }
 
+// stopReads wakes idle handlers and partial reads while replies can still
+// drain.
+func (s *activeConnSet) stopReads() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for c := range s.m {
+		_ = c.SetReadDeadline(now)
+	}
+}
+
 // closeAll closes every tracked connection.
 func (s *activeConnSet) closeAll() {
 	s.mu.Lock()
@@ -252,6 +263,7 @@ func listenTCP(ctx context.Context, edState, pqState *atomic.Pointer[certState],
 
 	// graceful drain: wait up to tcpShutdownGrace, then force-close
 	drainStart := time.Now()
+	live.stopReads()
 	done := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -303,30 +315,30 @@ func listenTCP(ctx context.Context, edState, pqState *atomic.Pointer[certState],
 // handleTCPConn processes framed Roughtime packets sequentially until idle
 // timeout, cancellation, or peer close.
 func handleTCPConn(ctx context.Context, log *zap.Logger, conn net.Conn, edState, pqState *atomic.Pointer[certState], edBatchCh, pqBatchCh chan<- tcpBatchItem, prefs []protocol.Version) {
-	reqBufPtr := tcpReqBufPool.Get().(*[]byte)
+	var hdr [protocol.PacketHeaderSize]byte
+	var reqBufPtr *[]byte
+	var replyCh chan tcpBatchReply
 	// a submitted-but-unanswered item still aliases reqBuf inside the batcher,
 	// so skip recycling the buffer if we return before the reply arrives
 	outstanding := false
 	defer func() {
-		if !outstanding {
+		if reqBufPtr != nil && !outstanding {
 			tcpReqBufPool.Put(reqBufPtr)
 		}
 	}()
-	reqBuf := *reqBufPtr
-	// reused across requests. The handler is sequential (read, submit, wait,
-	// write, then next read) so the channel is always drained before next
-	// submit
-	replyCh := make(chan tcpBatchReply, 1)
 
-	for ctx.Err() == nil {
-		// idle timeout covers both initial wait and between-request wait
+	for {
+		// Check cancellation after setting each deadline so a racing shutdown
+		// cannot have its read deadline overwritten before we block.
 		_ = conn.SetReadDeadline(time.Now().Add(tcpIdleTimeout))
-		hdr := reqBuf[:protocol.PacketHeaderSize]
-		if _, err := io.ReadFull(conn, hdr); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := io.ReadFull(conn, hdr[:]); err != nil {
 			// EOF, idle timeout, or peer close, all terminal
 			return
 		}
-		bodyLen, err := protocol.ParsePacketHeader(hdr)
+		bodyLen, err := protocol.ParsePacketHeader(hdr[:])
 		if err != nil {
 			incDropped(transportTCP, dropFraming)
 			if ce := log.Check(zap.DebugLevel, "TCP bad header"); ce != nil {
@@ -352,7 +364,16 @@ func handleTCPConn(ctx context.Context, log *zap.Logger, conn net.Conn, edState,
 		// bound body read so a slow sender can't hold the slot, read in place
 		// so prepareTCPItem gets the full framed packet
 		_ = conn.SetReadDeadline(time.Now().Add(tcpReadTimeout))
-		pkt := reqBuf[:protocol.PacketHeaderSize+int(bodyLen)]
+		if ctx.Err() != nil {
+			return
+		}
+		// Idle connections need only the header until the first valid frame.
+		if reqBufPtr == nil {
+			reqBufPtr = tcpReqBufPool.Get().(*[]byte)
+			replyCh = make(chan tcpBatchReply, 1)
+		}
+		pkt := (*reqBufPtr)[:protocol.PacketHeaderSize+int(bodyLen)]
+		copy(pkt, hdr[:])
 		if _, err := io.ReadFull(conn, pkt[protocol.PacketHeaderSize:]); err != nil {
 			incDropped(transportTCP, dropRead)
 			if ce := log.Check(zap.DebugLevel, "TCP short read"); ce != nil {
@@ -539,6 +560,8 @@ func tcpBatcher(log *zap.Logger, state *atomic.Pointer[certState], incoming <-ch
 		start time.Time
 	}
 	batches := make(map[batchKey]*pending)
+	// Keep one cleared batch for reuse without retaining request buffers.
+	var spare *pending
 
 	defer func() {
 		r := recover()
@@ -588,6 +611,9 @@ func tcpBatcher(log *zap.Logger, state *atomic.Pointer[certState], incoming <-ch
 		}
 		flushTCPBatchCurrent(log, state, key.version, b.items)
 		delete(batches, key)
+		clear(b.items)
+		b.items = b.items[:0]
+		spare = b
 	}
 
 	for {
@@ -602,7 +628,11 @@ func tcpBatcher(log *zap.Logger, state *atomic.Pointer[certState], incoming <-ch
 			key := batchKey{version: it.version, hasType: it.hasType, rfcOnly: it.rfcOnly}
 			b, exists := batches[key]
 			if !exists {
-				b = &pending{items: make([]tcpBatchItem, 0, maxSize), start: time.Now()}
+				b, spare = spare, nil
+				if b == nil {
+					b = &pending{items: make([]tcpBatchItem, 0, maxSize)}
+				}
+				b.start = time.Now()
 				batches[key] = b
 			}
 			b.items = append(b.items, it)

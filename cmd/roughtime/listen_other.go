@@ -45,6 +45,8 @@ func batcher(ctx context.Context, log *zap.Logger, writer udpReplyWriter, state 
 		start time.Time
 	}
 	batches := make(map[batchKey]*pending)
+	// Keep one cleared batch for reuse without retaining request buffers.
+	var spare *pending
 
 	timer := time.NewTimer(0)
 	if !timer.Stop() {
@@ -78,6 +80,9 @@ func batcher(ctx context.Context, log *zap.Logger, writer udpReplyWriter, state 
 		}
 		delete(batches, key)
 		flushBatch(ctx, log, writer, state, key.version, b.items)
+		clear(b.items)
+		b.items = b.items[:0]
+		spare = b
 	}
 
 	// step runs one select iteration and returns true after incoming closes and
@@ -96,7 +101,11 @@ func batcher(ctx context.Context, log *zap.Logger, writer udpReplyWriter, state 
 			key := batchKey{version: vr.version, hasType: vr.req.HasType, rfcOnly: vr.rfcOnly}
 			b, exists := batches[key]
 			if !exists {
-				b = &pending{items: make([]validatedRequest, 0, maxSize), start: time.Now()}
+				b, spare = spare, nil
+				if b == nil {
+					b = &pending{items: make([]validatedRequest, 0, maxSize)}
+				}
+				b.start = time.Now()
 				batches[key] = b
 			}
 			b.items = append(b.items, vr)

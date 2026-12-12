@@ -166,8 +166,8 @@ func TestEcosystemEntryLimitBeforeDecode(t *testing.T) {
 	}
 }
 
-// TestShippedEcosystemParses validates the bundled ecosystem file.
-func TestShippedEcosystemParses(t *testing.T) {
+// TestShippedEcosystem checks that the flex client can use each listed server.
+func TestShippedEcosystem(t *testing.T) {
 	data, err := os.ReadFile("ecosystem.json")
 	if err != nil {
 		t.Fatalf("read ecosystem.json: %v", err)
@@ -178,6 +178,11 @@ func TestShippedEcosystemParses(t *testing.T) {
 	}
 	if len(servers) == 0 {
 		t.Fatal("ecosystem.json has no servers")
+	}
+	for _, s := range servers {
+		if _, err := roughtime.NormalizeServerWithMode(s, protocol.Flex); err != nil {
+			t.Errorf("%s: %v", s.Name, err)
+		}
 	}
 }
 
@@ -358,6 +363,17 @@ func TestRFCServerListMetadata(t *testing.T) {
 	if _, err := roughtime.ParseEcosystemWithMode(data, protocol.Flex); err != nil {
 		t.Fatalf("flex parsing: %v", err)
 	}
+	duplicate := strings.TrimSuffix(entry, "}") + `,"addresses":[{"address":"another.example:5319"}]}`
+	if _, err := roughtime.ParseEcosystem([]byte(`{"servers":[` + duplicate + `]}`)); err == nil {
+		t.Error("inherited transport from a previous addresses array")
+	}
+	for _, field := range []string{`"name":"example",`, `"version":1,`, `"publicKeyType":"ed25519",`} {
+		incomplete := strings.Replace(entry, field, "", 1)
+		data := []byte(`{"servers":[` + entry + `],"servers":[` + incomplete + `]}`)
+		if _, err := roughtime.ParseEcosystem(data); err == nil {
+			t.Errorf("strict parsing inherited %s from a previous servers array", field)
+		}
+	}
 }
 
 // TestRFCServerListAddresses checks RFC endpoints and flex parsing.
@@ -438,7 +454,8 @@ func FuzzParseEcosystem(f *testing.F) {
 	})
 }
 
-// TestStrictEndpointSyntax checks RFC host syntax without changing flex parsing.
+// TestStrictEndpointSyntax checks RFC host syntax without changing flex
+// parsing.
 func TestStrictEndpointSyntax(t *testing.T) {
 	for _, tc := range []struct {
 		address string // host and port under test

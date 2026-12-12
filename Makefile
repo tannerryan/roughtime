@@ -9,7 +9,8 @@ FUZZ_TARGETS = \
 	FuzzParseMalfeasanceReport:./protocol/ \
 	FuzzValidateRequest:./cmd/roughtime/
 FUZZ_TIME ?= 30s
-override export FUZZ_TIME := $(value FUZZ_TIME)
+override FUZZ_TIME := $(value FUZZ_TIME)
+export FUZZ_TIME
 
 COMMIT      ?= $(shell \
 	commit=$$(git rev-parse --short HEAD 2>/dev/null); \
@@ -34,15 +35,15 @@ all: fmt vet build test
 deps: deps-ci
 
 deps-ci:
-	go install golang.org/x/tools/cmd/goimports@v0.53.0
+	go install golang.org/x/tools/cmd/goimports@v0.54.0
 	# Staticcheck needs a package reader that supports Go 1.27 export data.
 	@tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cd "$$tmp" && \
 	go mod init roughtime-lint-tools && \
-	go get honnef.co/go/tools/cmd/staticcheck@v0.8.2 golang.org/x/tools@v0.53.0 && \
+	go get honnef.co/go/tools/cmd/staticcheck@v0.8.2 golang.org/x/tools@v0.54.0 && \
 	go install honnef.co/go/tools/cmd/staticcheck
-	go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+	go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o roughtime ./cmd/roughtime
@@ -86,9 +87,9 @@ verify-tidy:
 	go mod tidy -diff
 
 verify-vendor:
-	@tmp=$$(mktemp -d); \
+	@tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf "$$tmp"' EXIT; \
-	go mod vendor -o "$$tmp/vendor"; \
+	go mod vendor -o "$$tmp/vendor" && \
 	diff -ruN vendor "$$tmp/vendor"
 
 check: verify verify-tidy verify-vendor fmt lint vuln build test-race
