@@ -25,11 +25,32 @@
       "addresses": [{ "protocol": "udp", "address": "roughtime.se:5319" }]
     },
     {
+      "name": "sth1.roughtime.netnod.se",
+      "version": 1,
+      "publicKeyType": "ed25519",
+      "publicKey": "9l1JN4HakGnG44yyqyNNCb0HN0XfsysBbnl/kbZoZDc=",
+      "addresses": [
+        { "protocol": "udp", "address": "sth1.roughtime.netnod.se:5319" }
+      ]
+    },
+    {
+      "name": "sth2.roughtime.netnod.se",
+      "version": 1,
+      "publicKeyType": "ed25519",
+      "publicKey": "T/xxX4ERUBAOpt64Z8phWamKsASZxJ0VWuiPm3GS/8g=",
+      "addresses": [
+        { "protocol": "udp", "address": "sth2.roughtime.netnod.se:5319" }
+      ]
+    },
+    {
       "name": "time.teax.dev",
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "84pMADvKUcSOq5RNbVRjVrjiU16Dxo2XV2Qkm+4DRTg=",
-      "addresses": [{ "protocol": "udp", "address": "time.teax.dev:2002" }]
+      "addresses": [
+        { "protocol": "udp", "address": "time.teax.dev:5319" },
+        { "protocol": "tcp", "address": "time.teax.dev:5319" }
+      ]
     },
     {
       "name": "roughtime.sturdystatistics.com",
@@ -45,35 +66,50 @@
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "v2CievhgKsxzlWPwIkYFUXeA51Akhkv5uhJCj1/kbiY=",
-      "addresses": [{ "protocol": "udp", "address": "rough.time.nl:5319" }]
+      "addresses": [
+        { "protocol": "udp", "address": "rough.time.nl:5319" },
+        { "protocol": "tcp", "address": "rough.time.nl:5319" }
+      ]
     },
     {
       "name": "Inutile-Roughtime-FR",
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "caVakKYAW26s2mDSfY21nI1ctN/w3kPBL8oGRAqLxRg=",
-      "addresses": [{ "protocol": "udp", "address": "fr.ntp.inutile.pro:5319" }]
+      "addresses": [
+        { "protocol": "udp", "address": "fr.ntp.inutile.pro:5319" },
+        { "protocol": "tcp", "address": "fr.ntp.inutile.pro:5319" }
+      ]
     },
     {
       "name": "Inutile-Roughtime-ES",
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "/z+14WcSjMU4evfyQoMKU8GGa5KSF9sW69tu3c+KBXs=",
-      "addresses": [{ "protocol": "udp", "address": "es.ntp.inutile.pro:5319" }]
+      "addresses": [
+        { "protocol": "udp", "address": "es.ntp.inutile.pro:5319" },
+        { "protocol": "tcp", "address": "es.ntp.inutile.pro:5319" }
+      ]
     },
     {
       "name": "Inutile-Roughtime-UK",
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "bUjS5xMA6FBRQzhriEs71uyQu0+JDf/TeZ0IFNTdJZ0=",
-      "addresses": [{ "protocol": "udp", "address": "uk.ntp.inutile.pro:5319" }]
+      "addresses": [
+        { "protocol": "udp", "address": "uk.ntp.inutile.pro:5319" },
+        { "protocol": "tcp", "address": "uk.ntp.inutile.pro:5319" }
+      ]
     },
     {
       "name": "Inutile-Roughtime-US",
       "version": 1,
       "publicKeyType": "ed25519",
       "publicKey": "V7hnCRDc7iR2uv0VrmGu37Yn3ovdHjcDW8oiFGC7hh4=",
-      "addresses": [{ "protocol": "udp", "address": "us.ntp.inutile.pro:5319" }]
+      "addresses": [
+        { "protocol": "udp", "address": "us.ntp.inutile.pro:5319" },
+        { "protocol": "tcp", "address": "us.ntp.inutile.pro:5319" }
+      ]
     },
     {
       "name": "roughtime.alastyr.com",
@@ -91,9 +127,7 @@
       "publicKey": "nfvS0Ds8q3bSIgwDmnNn+xPUj68K5W4upHuJIJ/QrSM=",
       "addresses": [
         { "protocol": "udp", "address": "roughtime.gnpk.zip:5319" },
-        { "protocol": "tcp", "address": "roughtime.gnpk.zip:5319" },
-        { "protocol": "udp", "address": "roughtime.gnpk.zip:2002" },
-        { "protocol": "tcp", "address": "roughtime.gnpk.zip:2002" }
+        { "protocol": "tcp", "address": "roughtime.gnpk.zip:5319" }
       ]
     },
     {
@@ -103,9 +137,15 @@
       "publicKey": "bIlVqn9yKTvIwA82hs+7DZkb9nE95uEUSKAV2Iegab4=",
       "addresses": [
         { "protocol": "udp", "address": "time.corvaglianetworks.com:5319" },
-        { "protocol": "tcp", "address": "time.corvaglianetworks.com:5319" },
-        { "protocol": "udp", "address": "time.corvaglianetworks.com:2002" }
+        { "protocol": "tcp", "address": "time.corvaglianetworks.com:5319" }
       ]
+    },
+    {
+      "name": "roughtime.aiden.lgbt",
+      "version": 1,
+      "publicKeyType": "ed25519",
+      "publicKey": "poRkUzXOW9E80le+7C4clWIE3doROUeW9PVNUU1f7aU=",
+      "addresses": [{ "protocol": "udp", "address": "roughtime.aiden.lgbt:5319" }]
     },
     {
       "name": "Cloudflare-Roughtime-2",
@@ -114,24 +154,6 @@
       "publicKey": "0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg=",
       "addresses": [
         { "protocol": "udp", "address": "roughtime.cloudflare.com:2003" }
-      ]
-    },
-    {
-      "name": "sth1.roughtime.netnod.se",
-      "version": "IETF-Roughtime",
-      "publicKeyType": "ed25519",
-      "publicKey": "9l1JN4HakGnG44yyqyNNCb0HN0XfsysBbnl/kbZoZDc=",
-      "addresses": [
-        { "protocol": "udp", "address": "sth1.roughtime.netnod.se:2002" }
-      ]
-    },
-    {
-      "name": "sth2.roughtime.netnod.se",
-      "version": "IETF-Roughtime",
-      "publicKeyType": "ed25519",
-      "publicKey": "T/xxX4ERUBAOpt64Z8phWamKsASZxJ0VWuiPm3GS/8g=",
-      "addresses": [
-        { "protocol": "udp", "address": "sth2.roughtime.netnod.se:2002" }
       ]
     }
   ]
