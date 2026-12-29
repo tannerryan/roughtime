@@ -18,11 +18,11 @@
       "addresses": [{ "protocol": "tcp", "address": "time.txryan.com:5319" }]
     },
     {
-      "name": "TimeNL-Roughtime",
+      "name": "roughtime.se",
       "version": 1,
       "publicKeyType": "ed25519",
-      "publicKey": "v2CievhgKsxzlWPwIkYFUXeA51Akhkv5uhJCj1/kbiY=",
-      "addresses": [{ "protocol": "udp", "address": "rough.time.nl:5319" }]
+      "publicKey": "S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI=",
+      "addresses": [{ "protocol": "udp", "address": "roughtime.se:5319" }]
     },
     {
       "name": "time.teax.dev",
@@ -39,6 +39,13 @@
       "addresses": [
         { "protocol": "udp", "address": "roughtime.sturdystatistics.com:5319" }
       ]
+    },
+    {
+      "name": "TimeNL-Roughtime",
+      "version": 1,
+      "publicKeyType": "ed25519",
+      "publicKey": "v2CievhgKsxzlWPwIkYFUXeA51Akhkv5uhJCj1/kbiY=",
+      "addresses": [{ "protocol": "udp", "address": "rough.time.nl:5319" }]
     },
     {
       "name": "Inutile-Roughtime-FR",
@@ -67,6 +74,15 @@
       "publicKeyType": "ed25519",
       "publicKey": "V7hnCRDc7iR2uv0VrmGu37Yn3ovdHjcDW8oiFGC7hh4=",
       "addresses": [{ "protocol": "udp", "address": "us.ntp.inutile.pro:5319" }]
+    },
+    {
+      "name": "roughtime.alastyr.com",
+      "version": 1,
+      "publicKeyType": "ed25519",
+      "publicKey": "uCfmrGsDiTLMBZdC13UrVpoirLyB734mYUAOoqSy9Vs=",
+      "addresses": [
+        { "protocol": "udp", "address": "roughtime.alastyr.com:5319" }
+      ]
     },
     {
       "name": "roughtime.gnpk.zip",
@@ -101,13 +117,6 @@
       ]
     },
     {
-      "name": "roughtime.se",
-      "version": "IETF-Roughtime",
-      "publicKeyType": "ed25519",
-      "publicKey": "S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI=",
-      "addresses": [{ "protocol": "udp", "address": "roughtime.se:2002" }]
-    },
-    {
       "name": "sth1.roughtime.netnod.se",
       "version": "IETF-Roughtime",
       "publicKeyType": "ed25519",
@@ -123,15 +132,6 @@
       "publicKey": "T/xxX4ERUBAOpt64Z8phWamKsASZxJ0VWuiPm3GS/8g=",
       "addresses": [
         { "protocol": "udp", "address": "sth2.roughtime.netnod.se:2002" }
-      ]
-    },
-    {
-      "name": "roughtime.alastyr.com",
-      "version": 1,
-      "publicKeyType": "ed25519",
-      "publicKey": "uCfmrGsDiTLMBZdC13UrVpoirLyB734mYUAOoqSy9Vs=",
-      "addresses": [
-        { "protocol": "udp", "address": "roughtime.alastyr.com:5319" }
       ]
     }
   ]
